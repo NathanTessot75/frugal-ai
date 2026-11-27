@@ -13,11 +13,11 @@ Energy is time multiplied by power, so on a given machine a faster program is a 
 
 ## Key results
 
-| | |
+| Result | What it measures |
 |---|---|
-| **×135 000** | matrix-product throughput, from naive Python to 8-thread OpenBLAS, on the same workstation |
-| **5.9× then 3×** | OpenBLAS speed-up on the 8 performance cores, then once the efficiency cores join |
-| **91.5 % in 1.35 s** | test accuracy on 2048 images, on CPU, using 27 % of a 5 s budget |
+| **×135&nbsp;000** | matrix-product throughput, from naive Python to 8-thread OpenBLAS, on the same workstation |
+| **5.9×&nbsp;then&nbsp;3×** | OpenBLAS speed-up on the 8 performance cores, then once the efficiency cores join |
+| **91.5&nbsp;% in&nbsp;1.35&nbsp;s** | test accuracy on 2048 images, on CPU, using 27 % of a 5 s budget |
 
 <p align="center"><img src="report/figures/fig1.png" width="560" alt="Matrix-product throughput, from naive Python to 8-thread OpenBLAS"></p>
 
