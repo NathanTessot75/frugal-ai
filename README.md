@@ -4,7 +4,7 @@
 
 Technical report and code from my practical work at the PSL Week *Frugal AI: Rethinking model design and objective for a sustainable future* (PSL University, hosted at ESPCI, November 2026).
 
-📄 **[Read the report (PDF)](report/frugal_by_design.pdf)**
+**[Read the report (PDF)](report/frugal_by_design.pdf)**
 
 Energy is time multiplied by power, so on a given machine a faster program is a more frugal one. The report follows this idea through two exercises:
 
