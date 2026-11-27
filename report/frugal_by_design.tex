@@ -1,0 +1,325 @@
+% Frugal by Design -- technical report, PSL Week Frugal AI (November 2026)
+% Single-column version. Compile with XeLaTeX (twice): xelatex frugal_by_design.tex
+% Fonts: Libertinus Serif / Sans / Mono / Math (in TeX Live; on Overleaf choose XeLaTeX).
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[british]{babel}
+\usepackage[a4paper,hmargin=3cm,top=2.5cm,bottom=2.6cm,headsep=0.8cm,footskip=1cm]{geometry}
+\usepackage{fontspec}
+\usepackage{unicode-math}
+\setmainfont{LibertinusSerif}[
+  Extension=.otf, UprightFont=*-Regular, BoldFont=*-Bold,
+  ItalicFont=*-Italic, BoldItalicFont=*-BoldItalic]
+\setsansfont{LibertinusSans}[
+  Extension=.otf, UprightFont=*-Regular, BoldFont=*-Bold, ItalicFont=*-Italic]
+\setmonofont{LibertinusMono}[Extension=.otf, UprightFont=*-Regular, Scale=0.87]
+\setmathfont{LibertinusMath-Regular.otf}
+
+\usepackage{microtype}
+\usepackage[table]{xcolor}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{titlesec}
+\usepackage{fancyhdr}
+\usepackage[skins]{tcolorbox}
+\usepackage{caption}
+\usepackage[hidelinks]{hyperref}
+
+% ---------------------------------------------------------------- colours
+\definecolor{accent}{RGB}{28,92,171}     % blue
+\definecolor{ink2}{RGB}{82,81,78}        % grey text
+\definecolor{ink3}{RGB}{137,135,129}     % light grey (header, footer)
+\definecolor{rule2}{RGB}{195,194,183}    % thin grey rule
+\definecolor{boxbg}{RGB}{238,244,252}    % light blue boxes
+\definecolor{rowbg}{RGB}{246,245,242}    % table row shading
+
+% ---------------------------------------------------------------- headings
+\titleformat{\section}{\sffamily\bfseries\large}{\textcolor{accent}{\thesection}}{0.6em}{}
+\titlespacing*{\section}{0pt}{1.5ex plus .4ex minus .2ex}{0.7ex}
+\titleformat{\subsection}{\sffamily\bfseries\normalsize}{\textcolor{accent}{\thesubsection}}{0.6em}{}
+\titlespacing*{\subsection}{0pt}{1.1ex plus .3ex minus .2ex}{0.4ex}
+\newcommand{\para}[1]{\textsf{\bfseries\color{accent}#1}\hspace{0.5em}}
+
+% ---------------------------------------------------------------- captions
+\captionsetup{font={small,color=ink2}, labelfont={sf,bf,color=accent},
+  labelsep=period, skip=6pt}
+\captionsetup[table]{position=top}
+
+% ---------------------------------------------------------------- tables
+\newcommand{\thead}[1]{\textsf{#1}}
+\setlength{\aboverulesep}{0.3ex}
+\setlength{\belowrulesep}{0.5ex}
+
+% ---------------------------------------------------------------- header / footer
+\pagestyle{fancy}
+\fancyhf{}
+\renewcommand{\headrulewidth}{0pt}
+\fancyhead[L]{\sffamily\footnotesize\color{ink3}Frugal by Design}
+\fancyhead[R]{\sffamily\footnotesize\color{ink3}PSL Week 2026 · Frugal AI}
+\fancyfoot[C]{\sffamily\footnotesize\color{ink3}\thepage}
+\fancypagestyle{first}{\fancyhf{}\fancyfoot[C]{\sffamily\footnotesize\color{ink3}\thepage}}
+
+% ---------------------------------------------------------------- misc
+\setlist[itemize]{leftmargin=1.2em, itemsep=1pt, topsep=3pt}
+\newcommand{\unit}[1]{\,#1}
+\newcommand{\opt}[1]{\mbox{\texttt{#1}}}
+\frenchspacing
+
+\begin{document}
+\thispagestyle{first}
+
+% ================================================================ title block
+\begin{flushleft}
+{\fontsize{24}{28}\selectfont\bfseries Frugal by Design\par}
+\vspace{4pt}
+{\fontsize{14.35}{17}\selectfont\color{ink2}From naive loops to a 91\,\% CNN under an inference-energy budget\par}
+\vspace{12pt}
+{\sffamily\bfseries Nathan Tessot}\hfill{\sffamily\small\color{ink2}November 2026}\par
+\vspace{3pt}
+{\small\color{ink2}Practical work for the PSL Week \textit{Frugal AI: Rethinking model design and objective for a sustainable future}, PSL University, hosted at ESPCI\par}
+\end{flushleft}
+\vspace{2pt}
+\noindent{\color{accent}\rule{\textwidth}{0.8pt}}
+\vspace{-2pt}
+
+\noindent{\small\textsf{\bfseries\color{accent}Abstract.}\hspace{0.4em}Energy is time multiplied by power, so on a given machine a faster program is a more frugal one. We follow this idea through two exercises. First, we take dense matrix multiplication, the kernel underneath most of deep learning, from triple loops in Python to multi-threaded OpenBLAS, and measure every step on one workstation: throughput rises from 0.006 to 825\unit{GFLOPS}, a factor of about $1.3\times10^{5}$. The large steps come from removing the interpreter, from reading memory in order, and from letting the compiler vectorise; manual SIMD adds nothing on top, and more threads stop helping once a hybrid CPU's efficiency cores join. Second, we design a small convolutional network for cats versus dogs under a fixed inference-time budget. For the whole network, inference time follows the arithmetic almost exactly; layer by layer it follows data movement, and pooling and normalisation, which do almost no arithmetic, take 23\,\% of the CPU time. Accuracy rises from 82.3\,\% to 91.5\,\%, mostly through changes that cost nothing at inference (longer training, stronger data augmentation), and the final model uses 27\,\% of its 5\unit{s} CPU budget.\par}
+
+\vspace{9pt}
+\newcommand{\keyfig}[2]{%
+  \begin{minipage}[t]{0.31\linewidth}\raggedright
+  {\sffamily\bfseries\color{accent}\fontsize{15.94}{18}\selectfont #1\par}
+  \vspace{2pt}
+  {\sffamily\footnotesize\color{ink2}#2\par}
+  \end{minipage}}
+\noindent\colorbox{boxbg}{%
+\begin{minipage}{\dimexpr\textwidth-2\fboxsep\relax}
+\vspace{6pt}
+\hspace{6pt}\keyfig{$\times$135\,000}{from naive Python to 8-thread OpenBLAS, same machine}\hfill
+\keyfig{5.9$\times$ then 3$\times$}{OpenBLAS speed-up on 8 P-cores, then with E-cores added}\hfill
+\keyfig{91.5\,\% in 1.35\,s}{2048 test images on CPU, budget 5\,s}\hspace{6pt}
+\vspace{6pt}
+\end{minipage}}
+
+\vspace{8pt}
+\noindent{\color{rule2}\rule{\textwidth}{0.4pt}}
+\vspace{-6pt}
+
+% ================================================================ 1
+\section{Introduction}
+
+The energy cost of AI is usually discussed through training, yet a deployed model pays for inference every time it is used: at Google, about three fifths of machine-learning energy went to inference over 2019–2021~\cite{patterson}. Treating efficiency as a design objective next to accuracy is the core of “Green AI”~\cite{greenai}. This paper collects what we learned during the PSL Week \textit{Frugal AI} through two practical works.
+\begin{itemize}
+\item \textbf{Part I, the kernel.} Dense matrix multiplication (\textsc{gemm}) dominates the cost of dense and convolutional layers. We optimise it step by step, from interpreted Python to compiled, vectorised and parallel C, and compare each step with the OpenBLAS library~\cite{openblas,goto}.
+\item \textbf{Part II, the model.} We design a convolutional network for the ASIRRA cats-versus-dogs task~\cite{asirra} with the CIANNA framework~\cite{cianna}, under a hard budget on inference time.
+\end{itemize}
+Our goal is not a new result but a clear, measured account of \textit{where} the time, and therefore the energy, goes.
+
+% ================================================================ 2
+\section{Setup and method}
+
+\noindent\para{Energy proxy.}Energy is $E=\int P\,dt \approx \bar{P}\,T$. On one platform running one kind of load, the average power $\bar{P}$ changes little, so energy is roughly proportional to run time $T$, and we report time or throughput. Throughput for an $N\times N$ product is $2N^{3}/T$ FLOP/s. A wall-socket meter on the workstation gives an order of magnitude for everyday loads (Table~\ref{tab:power}); hardware video decoding alone saves 4.8\unit{W}, a first example of what specialised hardware buys.
+
+\begin{table}[htbp]
+\centering
+\caption{Wall power of the workstation (wattmeter).}\label{tab:power}
+\begin{tabular}{@{}l r @{\hspace{3em}} l r@{}}
+\toprule
+Idle & 16.6\unit{W} & Video, hardware decoding & 28.7\unit{W}\\
+Text editing & 18.2\unit{W} & Video, software decoding & 33.5\unit{W}\\
+Web browsing & 21.2\unit{W} & & \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\para{Platforms.}The measurements come from three platforms (Table~\ref{tab:platforms}). Absolute numbers are only compared \textit{within} one platform: every figure below uses a single machine, and across platforms we only discuss ratios.
+
+\begin{table}[htbp]
+\centering
+\caption{Platforms and what each one was used for.}\label{tab:platforms}
+\rowcolors{2}{rowbg}{white}
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{3.0cm} >{\raggedright\arraybackslash}p{7.2cm} >{\raggedright\arraybackslash}p{3.0cm}@{}}
+\toprule
+\thead{Platform} & \thead{Hardware} & \thead{Used for}\\
+\midrule
+Workstation & Intel Core i7-12700: 8 P-cores (2 threads each) + 4 E-cores, 20 threads; AVX2; 65\unit{W} base power & Fig.~\ref{fig:ladder}, \ref{fig:threads}; runs R4–R5\\
+Cloud VM (Colab) & Intel Xeon @ 2.20\unit{GHz}, one thread; AVX2 & Fig.~\ref{fig:core}\\
+Cloud GPU (Colab) & NVIDIA T4, 70\unit{W} board power & runs R1–R3\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ================================================================ 3
+\section{Part I: a matrix product, step by step}
+
+\subsection{The whole ladder on one machine}
+
+Figure~\ref{fig:ladder} shows the full path on the workstation. Naive Python runs at 0.006\unit{GFLOPS}: the interpreter executes $N^{3}$ multiply-adds one bytecode at a time. Vectorising the inner loop with NumPy hands that loop to compiled code and gives $\times$61; compiling all three loops with Numba~\cite{numba} gives $\times$352. Our best C code reaches 31\unit{GFLOPS} on one thread, and OpenBLAS 139\unit{GFLOPS}, about 89\,\% of the nominal peak of one P-core (4.9\unit{GHz} $\times$ 32 FLOP per cycle with two AVX2 FMA units). With 8 threads OpenBLAS reaches 825\unit{GFLOPS}. The Python rates were measured at $N=512$ and the compiled ones at $N=1920$; since naive Python runs at a flat rate whatever $N$, this means about 39 minutes against 17\unit{ms} for $N=1920$.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.68\textwidth]{figures/fig1.pdf}
+\caption{Matrix-product throughput on the workstation (i7-12700). Bars share one log axis; the right column gives the gain over naive Python. Python stack at $N=512$, compiled code at $N=1920$.}\label{fig:ladder}
+\end{figure}
+
+\subsection{Anatomy of one core}
+
+Figure~\ref{fig:core} separates the single-core steps on the Colab VM, where the compiler study was run.
+
+\para{Memory order first.}The naive version (v1) walks the inner product through one operand with a stride of $N$ floats, so each multiply-add touches a new cache line. It runs near 1\unit{GFLOPS} for small matrices and falls to 0.18\unit{GFLOPS} once the working set leaves the caches ($N\gtrsim1500$). It also dips at $N=512$ and 1024: with a stride that is a large power of two, all elements of a column map to the same cache sets and evict each other (cache associativity); in our Numba runs, shifting all sizes by 96 made the dips disappear. Keeping the sum in a register (v2) changes nothing under \opt{-O3}, since the compiler already does it. Transposing one operand so that both are read contiguously (v3) removes the collapse: the curve is flat at 1.3\unit{GFLOPS} up to $N=4096$.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.68\textwidth]{figures/fig2.pdf}
+\caption{Single-thread throughput against matrix size on the Colab Xeon (one platform). “All flags” is \opt{-O3} \opt{-march=native} \opt{-funroll-loops} \opt{-ffast-math}. v1 was only run up to $N=1920$.}\label{fig:core}
+\end{figure}
+
+\para{Then let the compiler vectorise.}v3 is still scalar, because floating-point addition is not associative and the compiler may not reorder the sum. \opt{-ffast-math} allows the reordering and cuts the run time by 3.4$\times$ (10.8\unit{s} $\to$ 3.2\unit{s} at $N=1920$); adding \opt{-march=native} (AVX2) and \opt{-funroll-loops} brings it to 1.78\unit{s}. A manual SIMD version (v4, GCC vectors of 8 floats) gives the same result at large $N$ (7.4 against 7.0\unit{GFLOPS} at $N=1920$, 4.9 against 5.1 at 4096): once the compiler is allowed to vectorise, writing SIMD by hand brings nothing.
+
+\para{The remaining gap.}For $N\geq1000$ OpenBLAS runs at about 70\unit{GFLOPS}, the nominal AVX2 peak of a 2.2\unit{GHz} core (turbo explains the small excess), and 4 to 15$\times$ above v4, the gap growing with $N$. v3 and v4 stream whole rows and columns, which stop fitting in cache for large $N$ (v4 drops from about 10 to 5\unit{GFLOPS}). OpenBLAS splits the matrices into blocks sized for each cache level and keeps a small tile of $C$ in registers~\cite{goto}.
+
+\subsection{Threads on a hybrid CPU}
+
+We parallelised v4 with one OpenMP directive over the columns of $C$ and compared it with multi-threaded OpenBLAS (Fig.~\ref{fig:threads}). OpenBLAS scales almost ideally up to 8 threads (5.9$\times$), as long as it runs on the 8 P-cores. At 10 threads the speed-up falls to 2.8$\times$: the work is split into equal parts, the slower E-cores (and the second thread of each P-core) finish last, and the fast cores wait for them. More threads made it \textit{slower}.
+
+v4 reaches 1.75$\times$ with 2 threads and levels off at about 3.5$\times$ (110\unit{GFLOPS} with 20 threads). No single serial fraction fits this curve with Amdahl's law~\cite{amdahl}: 2 threads imply about 14\,\%, 20 threads about 25\,\%. Serial code (the copy of $A$ and $B$ into vector arrays is not parallelised) is therefore not the only limit: all threads share the L3 cache and the memory bandwidth, and v4 has no cache blocking. For energy, parallelism only pays if the speed-up exceeds the rise in power. With 8 threads on the P-cores, OpenBLAS clears that bar easily; v4 at 3.5$\times$ may not, if all cores draw power.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.68\textwidth]{figures/fig3.pdf}
+\caption{Speed-up against thread count on the workstation, $N=1920$, relative to one thread (31.3\unit{GFLOPS} for v4, 139.4\unit{GFLOPS} for OpenBLAS). Shaded: more threads than P-cores.}\label{fig:threads}
+\end{figure}
+
+% ================================================================ 4
+\section{Part II: a CNN under a time budget}
+
+\subsection{Task and budget}
+
+The task is to classify ASIRRA images~\cite{asirra} as cat or dog. We maximise test accuracy under a budget on the time needed to classify the 2048 test images: 300\unit{ms} on a T4 GPU, and 5\unit{s} on a CPU. Following the course, the training cost is not counted. We used CIANNA~\cite{cianna}, which runs on CUDA or, on CPU, on OpenBLAS. We started on the GPU and moved to the workstation's CPU when our Colab GPU credits ran out.
+
+\subsection{Architecture}
+
+We replaced the LeNet-style baseline with three blocks of $3{\times}3$ convolutions~\cite{vgg} (16, 32 and 64 filters, leaky ReLU), each followed by $2\times2$ max-pooling, with batch normalisation~\cite{batchnorm} in blocks 2 and 3 (Table~\ref{tab:arch}). A $3\times3$ filter costs 9 multiplications per pixel and channel instead of 25 for $5{\times}5$, and three stacked layers still see a wide field. Pooling divides the map size by 4 at each block, so the dense head stays small. Counting two FLOPs per multiply-add, the network costs 31\unit{MFLOP} per $72\times72$ image and 25\unit{MFLOP} at $64\times64$.
+
+\begin{table}[htbp]
+\centering
+\caption{Baseline and final network.}\label{tab:arch}
+\rowcolors{2}{rowbg}{white}
+\begin{tabular}{@{}l l l@{}}
+\toprule
+ & \thead{Baseline} & \thead{Ours}\\
+\midrule
+Convolutions & 2 layers, $5\times5$, 8 and 16 filters & 3 layers, $3\times3$, 16, 32, 64 filters\\
+Normalisation & none & batch norm, blocks 2–3\\
+Last feature map & $16\times16\times16$ & $9\times9\times64$ (72\unit{px})\\
+Dense (dropout) & 256 (0.8), 128 (0.5) & 256 (0.5), 128 (0.4)\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Five runs}
+
+Table~\ref{tab:runs} and Fig.~\ref{fig:runs} summarise the runs.
+
+\para{Resolution sets the cost.}With $80\times80$ inputs (R1) the model used 338\unit{ms}, over the GPU budget. Reducing to 72\unit{px} (R2) cut the time by 21\,\%, as predicted by the pixel ratio $(72/80)^{2}=0.81$, for a loss of 1.3 points of accuracy.
+
+\para{Training is free at inference.}R3 is the same network trained for 600 epochs instead of 100: accuracy rises from 82.3\,\% to 88.6\,\% and inference time does not change (259 against 267\unit{ms}, which also gives an idea of the run-to-run noise, about 3\,\%).
+
+\para{Augmentation, then the CPU.}On the CPU (budget 5\unit{s}) we added stronger data augmentation with Albumentations~\cite{albumentations}: zoom $\pm$15\,\%, shift $\pm$10\,\%, rotation $\pm$15°, horizontal flips, colour jitter, grey-scale and blur. After 100 epochs, R4 reaches 85.3\,\%, 3 points above R2, although the CPU notebook also uses a different optimiser and batch size (RMSprop, 32). R5 feeds the 64\unit{px} images directly and trains for 600 epochs: 91.5\,\% in 1352\unit{ms}, 27\,\% of the budget. Validation accuracy kept rising during the whole run (78.5\,\% after 50 epochs, 88.5\,\% after 250), so augmentation kept the long training from overfitting.
+
+\begin{table}[htbp]
+\centering
+\caption{The five runs. Time: 2048 test images. Budget: 300\unit{ms} on T4, 5\unit{s} on CPU.}\label{tab:runs}
+\rowcolors{2}{rowbg}{white}
+\begin{tabular}{@{}l l c c r r r@{}}
+\toprule
+\thead{Run} & \thead{HW} & \thead{Input} & \thead{Ep.} & \thead{Time} & \thead{Budget} & \thead{Acc.}\\
+\midrule
+R1 & T4 & 80\unit{px} & 100 & 338\unit{ms} & 113\,\% & 83.6\,\%\\
+R2 & T4 & 72\unit{px} & 100 & 267\unit{ms} & 89\,\% & 82.3\,\%\\
+R3 & T4 & 72\unit{px} & 600 & 259\unit{ms} & 86\,\% & 88.6\,\%\\
+R4 & CPU & 64$\to$72\unit{px}$^{*}$ & 100 & 1724\unit{ms} & 34\,\% & 85.3\,\%\\
+R5 & CPU & 64\unit{px} & 600 & 1352\unit{ms} & 27\,\% & \textbf{91.5\,\%}\\
+\bottomrule
+\end{tabular}\\[3pt]
+{\footnotesize\color{ink2}$^{*}$64\unit{px} images up-sampled to 72\unit{px}. R4–R5 use the richer augmentation.}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.68\textwidth]{figures/fig4.pdf}
+\caption{Accuracy against inference time (log axis). Each platform has its own budget line; arrows join runs that differ by one main change. R1 (hollow) is over its budget.}\label{fig:runs}
+\end{figure}
+
+\subsection{Where the inference time goes}
+
+\noindent\para{Network level: time follows FLOPs.}Going from 72 to 64\unit{px} divides the FLOPs by 1.27 and the CPU time by 1.28 (1724 $\to$ 1352\unit{ms}); on the T4, going from 80 to 72\unit{px} gave 0.79 for a FLOP ratio of 0.81.
+
+\para{Layer level: time follows data movement.}CIANNA reports the forward time of each layer (Fig.~\ref{fig:layers}; for R4 the per-layer sum, 816\unit{µs} per image, matches the measured 1.72\unit{s} within 3\,\%). The first convolution holds 14\,\% of the FLOPs but takes 28\,\% of the time: with only 3 input channels, its matrix product (if computed by im2col) has an inner dimension of just 27 over a large $72\times72$ map, so it is limited by memory traffic. Pooling and normalisation do almost no arithmetic yet take 23\,\% of the time. Deeper layers get more work done per second: about 20\unit{GFLOPS} for conv~1, 48 for conv~2, 87 for conv~3 and 140 for the first dense layer, as the inner dimension grows (27, 144, 288, 5184), the same effect as small against large $N$ in Part~I. Overall the CPU runs at about 37\unit{GFLOPS}, 4.5\,\% of the 825\unit{GFLOPS} OpenBLAS reached on this machine, and the T4 at about 240\unit{GFLOPS}, 3\,\% of its 8.1\unit{TFLOPS} nominal peak.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.68\textwidth]{figures/fig5.pdf}
+\caption{Share of FLOPs and of inference time per layer, run R4 on the workstation CPU (72\unit{px}, batch 32). Time from CIANNA's per-layer report; FLOPs counted from the layer shapes.}\label{fig:layers}
+\end{figure}
+
+\para{A link with Part I.}In R4, CIANNA defaulted to 10 OpenMP and 10 OpenBLAS threads (half the hardware threads): the very setting where \textsc{sgemm} lost half its speed in Fig.~\ref{fig:threads}. Pinning it to the 8 P-cores might speed up inference for free; we did not test it.
+
+\para{CPU against GPU.}The same 72\unit{px} network is 6.5$\times$ slower on the CPU than on the T4. With similar nominal power (65\unit{W} against 70\unit{W}), this means roughly 6$\times$ more energy per image on the CPU, an estimate rather than a measurement.
+
+% ================================================================ 5
+\section{Discussion}
+
+\noindent\para{What transfers.}Three lessons hold in both parts. (i)~\textit{Data movement is the real cost}: access order, cache conflicts and blocking decide the matrix-product speed, and a CNN on CPU runs far below the machine's arithmetic peak. (ii)~\textit{Use the tuned library}: on the same core OpenBLAS is 4.5$\times$ faster than our best C code. (iii)~\textit{Match the hardware}: on a hybrid CPU, threads beyond the P-cores slowed OpenBLAS down; for CNN inference the GPU, like the video decoder, is the more efficient tool.
+
+\para{Free accuracy is not free energy.}Longer training and augmentation improved accuracy by 6 to 9 points at zero inference cost, but R5 cost six times more training than a 100-epoch run. This only pays off if the model is used many times, and efficiency gains can increase total use, the rebound effect described by Jevons~\cite{jevons}. A frugal objective should count both phases.
+
+\begin{tcolorbox}[enhanced, colback=boxbg, colframe=boxbg, boxrule=0pt, arc=0pt,
+  left=8pt, right=8pt, top=6pt, bottom=6pt, before skip=10pt, after skip=10pt, fontupper=\small]
+{\sffamily\bfseries\color{accent}A frugal checklist}\par\vspace{4pt}
+\begin{enumerate}[label={\sffamily\bfseries\color{accent}\arabic*}, leftmargin=1.3em, labelsep=0.5em, itemsep=1pt, parsep=0pt, topsep=0pt]
+\item Measure first, on one machine, and say which one.
+\item Keep the interpreter out of hot loops: vectorise or compile.
+\item Read memory in order; avoid large power-of-two strides.
+\item Let the compiler vectorise (\opt{-O3} \opt{-march=native}, plus \opt{-ffast-math} if reordering sums is acceptable).
+\item Call a tuned library before writing your own kernel.
+\item On hybrid CPUs, match the thread count to the performance cores.
+\item Choose the input resolution first: cost grows with the pixel count.
+\item Spend training effort only if the model will serve enough inferences.
+\end{enumerate}
+\end{tcolorbox}
+
+\para{Limitations.}(i)~Three platforms were used. Each figure stays on one machine, but absolute numbers do not transfer: the same v4 code at $N=1920$ runs at 7.4\unit{GFLOPS} on the Colab VM and 31.3\unit{GFLOPS} on the workstation. (ii)~Energy is a proxy (time and nominal power); only idle and light desktop loads were metered. (iii)~Most timings are single runs. (iv)~R2$\to$R4 changes several factors at once. We did not run the planned OpenMP scheduling study or the wattmeter measurements per thread count.
+
+\para{Next steps.}Measure wall power for 1 to 20 threads to turn Fig.~\ref{fig:threads} into GFLOPS per watt; add cache blocking and a register-tiled kernel to v4; rerun R5 with CIANNA pinned to the 8 P-cores; and use the remaining CPU budget either for a wider network or, if the accuracy holds, to make the model smaller still.
+
+% ================================================================ 6
+\section{Conclusion}
+
+On one workstation, the same matrix product runs $1.3\times10^{5}$ times faster at the top of the ladder than at the bottom. The big steps come from structure (compiling, reading memory in order, vectorising, using the right cores), not from clever code. For the CNN, a careful architecture and “free” training choices reach 91.5\,\% with a 73\,\% margin under the CPU budget. That margin could pay for a slightly larger network, or simply be saved.
+
+\vspace{8pt}
+\noindent\textbf{Acknowledgements.}\hspace{0.5em}Thanks to David Cornu and Aristide Doussot for the PSL Week \textit{Frugal AI}, its practical works and the CIANNA framework.
+
+% ================================================================ references
+\renewcommand{\refname}{References}
+\titleformat{name=\section,numberless}{\sffamily\bfseries\large}{}{0pt}{}
+\begin{thebibliography}{12}\footnotesize\raggedright
+\setlength{\itemsep}{1pt}
+\bibitem{patterson} D. Patterson et al. The carbon footprint of machine learning training will plateau, then shrink. \textit{IEEE Computer}, 55(7), 2022.
+\bibitem{greenai} R. Schwartz, J. Dodge, N. A. Smith, O. Etzioni. Green AI. \textit{Commun. ACM}, 63(12), 2020.
+\bibitem{openblas} OpenBLAS: an optimized BLAS library. https://www.openblas.net.
+\bibitem{goto} K. Goto, R. A. van de Geijn. Anatomy of high-performance matrix multiplication. \textit{ACM Trans. Math. Softw.}, 34(3), 2008.
+\bibitem{asirra} J. Elson, J. R. Douceur, J. Howell, J. Saul. Asirra: a CAPTCHA that exploits interest-aligned manual image categorization. \textit{ACM CCS}, 2007.
+\bibitem{cianna} D. Cornu. CIANNA: Convolutional Interactive Artificial Neural Networks by/for Astrophysicists. https://github.com/Deyht/CIANNA.
+\bibitem{numba} S. K. Lam, A. Pitrou, S. Seibert. Numba: a LLVM-based Python JIT compiler. \textit{LLVM-HPC}, 2015.
+\bibitem{amdahl} G. M. Amdahl. Validity of the single processor approach to achieving large scale computing capabilities. \textit{AFIPS}, 1967.
+\bibitem{vgg} K. Simonyan, A. Zisserman. Very deep convolutional networks for large-scale image recognition. \textit{ICLR}, 2015.
+\bibitem{batchnorm} S. Ioffe, C. Szegedy. Batch normalization: accelerating deep network training by reducing internal covariate shift. \textit{ICML}, 2015.
+\bibitem{albumentations} A. Buslaev et al. Albumentations: fast and flexible image augmentations. \textit{Information}, 11(2), 2020.
+\bibitem{jevons} W. S. Jevons. \textit{The Coal Question}. Macmillan, 1865.
+\end{thebibliography}
+
+\end{document}

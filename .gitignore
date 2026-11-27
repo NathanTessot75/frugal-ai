@@ -1,0 +1,27 @@
+# macOS
+.DS_Store
+
+# Python / Jupyter
+__pycache__/
+.ipynb_checkpoints/
+
+# Part I: compiled programs and generated results
+part1-matmul/matmul
+part1-matmul/matmul_vect
+part1-matmul/matmul_vect_i
+part1-matmul/*.json
+part1-matmul/q*.png
+
+# Part II: CIANNA build, data, generated helper and saved networks
+part2-cnn/CIANNA/
+part2-cnn/*.dat
+part2-cnn/*.tar.gz
+part2-cnn/helper.py
+part2-cnn/net_save/
+part2-cnn/optim_save/
+
+# LaTeX build files
+report/*.aux
+report/*.log
+report/*.out
+report/*.toc
